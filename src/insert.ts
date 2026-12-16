@@ -63,6 +63,27 @@ export function findSection(lines: string[], heading: string): Section | null {
   return null;
 }
 
+/**
+ * Section title for a recording inside a daily note. Plaud prefixes names with the
+ * recording date ("12-14 Meeting: …", "2026-12-14 …"), which the daily note already
+ * conveys, so a leading date is dropped. A name that is only a date/time (a recording
+ * Plaud hasn't titled yet) becomes "Recording at <time>".
+ */
+export function cleanTitle(name: string, startMs: number | null): string {
+  const DATE_PREFIX =
+    /^\s*(?:(?:19|20)\d{2}[-/.])?(?:0?[1-9]|1[0-2])[-/.](?:0?[1-9]|[12]\d|3[01])(?![\d])\s*[-–—:|,]?\s*/;
+  const TIME_ONLY = /^\s*\d{1,2}:\d{2}(?::\d{2})?\s*([ap]\.?m\.?)?\s*$/i;
+  const rest = name.replace(DATE_PREFIX, "").trim();
+  if (rest && !TIME_ONLY.test(rest)) return rest;
+  if (!rest && name.trim() && !DATE_PREFIX.test(name)) return name.trim();
+  if (startMs !== null) {
+    const d = new Date(startMs);
+    const h = d.getHours();
+    return `Recording at ${(h % 12) || 12}:${String(d.getMinutes()).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+  }
+  return name.trim() || "Untitled recording";
+}
+
 export function renderEntries(entries: MeetingEntry[], headingLevel: number, label: string): string[] {
   const hashes = "#".repeat(Math.min(headingLevel + 1, 6));
   const out: string[] = [];

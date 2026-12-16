@@ -141,6 +141,8 @@ export class PlaudAuth {
       });
       log.info("Sign-in callback received; exchanging code for tokens");
       await this.tokenRequest(body);
+      // A new authorization may be on a different backend (e.g. after a Plaud account upgrade).
+      this.plugin.client.resetMode();
       log.info(`Connected to Plaud (access token expires ${this.state.expiresAt ? new Date(this.state.expiresAt).toISOString() : "unknown"})`);
       new Notice("Connected to Plaud ✅");
     } catch (e) {
