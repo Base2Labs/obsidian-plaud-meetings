@@ -1,7 +1,7 @@
 import { Notice, requestUrl } from "obsidian";
 import type PlaudMeetingsPlugin from "./main";
 import { EMPTY_AUTH } from "./settings";
-import { error } from "./logger";
+import { log } from "./logger";
 
 /**
  * OAuth 2.1 + PKCE against Plaud's hosted MCP authorization server (mcp.plaud.ai),
@@ -89,6 +89,7 @@ export class PlaudAuth {
     }
     this.state.clientId = clientId;
     await this.plugin.saveSettings();
+    log.info("Registered OAuth client with Plaud");
     return clientId;
   }
 
@@ -111,10 +112,11 @@ export class PlaudAuth {
         scope: SCOPE,
         resource: RESOURCE,
       });
+      log.info("Sign-in started; opening Plaud authorization page");
       new Notice("Opening Plaud sign-in in your browser…");
       window.open(`${PLAUD_BASE}/authorize?${params.toString()}`);
     } catch (e) {
-      error("startLogin", e);
+      log.error("Sign-in could not start", e);
       new Notice(`Plaud sign-in failed: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
@@ -137,10 +139,12 @@ export class PlaudAuth {
         code_verifier: this.state.pendingVerifier,
         resource: RESOURCE,
       });
+      log.info("Sign-in callback received; exchanging code for tokens");
       await this.tokenRequest(body);
+      log.info(`Connected to Plaud (access token expires ${this.state.expiresAt ? new Date(this.state.expiresAt).toISOString() : "unknown"})`);
       new Notice("Connected to Plaud ✅");
     } catch (e) {
-      error("handleCallback", e);
+      log.error("Sign-in failed", e);
       new Notice(`Plaud sign-in failed: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
       this.state.pendingVerifier = "";
@@ -188,7 +192,10 @@ export class PlaudAuth {
     const s = this.state;
     const fresh = s.accessToken && (!s.expiresAt || Date.now() < s.expiresAt - 60_000);
     if (fresh && !forceRefresh) return s.accessToken;
-    if (!s.refreshToken) throw new AuthRequiredError();
+    if (!s.refreshToken) {
+      log.warn("No refresh token stored; reconnect required");
+      throw new AuthRequiredError();
+    }
 
     // Share one refresh between concurrent callers: Plaud rotates refresh tokens.
     if (!this.refreshInFlight) {
@@ -198,9 +205,16 @@ export class PlaudAuth {
         client_id: s.clientId,
         resource: RESOURCE,
       });
+      log.info(forceRefresh ? "Refreshing access token (server rejected the current one)" : "Refreshing expired access token");
       this.refreshInFlight = this.tokenRequest(body)
+        .then((t) => {
+          log.info("Access token refreshed");
+          return t;
+        })
         .catch(async (e: Error & { status?: number; oauthError?: string }) => {
+          log.error("Token refresh failed", e);
           if (e.oauthError === "invalid_grant" || e.status === 401) {
+            log.warn("Refresh token rejected; signed out, reconnect required");
             await this.clearTokens();
             throw new AuthRequiredError();
           }
@@ -233,5 +247,6 @@ export class PlaudAuth {
       }).catch(() => undefined);
     }
     await this.clearTokens();
+    log.info("Disconnected from Plaud");
   }
 }

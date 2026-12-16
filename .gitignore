@@ -21,3 +21,6 @@ dist/
 
 # Obsidian
 data.json
+
+# Plugin runtime log
+debug.log

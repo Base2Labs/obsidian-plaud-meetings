@@ -1,6 +1,6 @@
 import { requestUrl } from "obsidian";
 import { AuthRequiredError, PLAUD_BASE, PlaudAuth } from "./auth";
-import { debug } from "./logger";
+import { describeError, log } from "./logger";
 
 /**
  * Thin client for Plaud's public V2 read API — the HTTP surface behind the hosted
@@ -24,7 +24,7 @@ interface ContentEntry {
 }
 
 export class PlaudApiError extends Error {
-  constructor(public code: string, public status: number, detail?: string) {
+  constructor(public code: string, public status: number, detail?: string, public requestId?: string) {
     super(detail ? `${code}: ${detail}` : code);
     this.name = "PlaudApiError";
   }
@@ -59,29 +59,57 @@ export class PlaudClient {
 
   private async read<T = any>(operation: string, args: Record<string, unknown>, retried = false): Promise<T> {
     const token = await this.auth.getAccessToken(retried);
-    const res = await requestUrl({
-      url: `${PLAUD_BASE}/api/v2/read/${operation}`,
-      method: "POST",
-      contentType: "application/json",
-      headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
-      body: JSON.stringify(args),
-      throw: false,
-    });
-    debug(operation, args, res.status);
-    if (res.status === 401 && !retried) return this.read<T>(operation, args, true);
+    const started = Date.now();
+    let res;
+    try {
+      res = await requestUrl({
+        url: `${PLAUD_BASE}/api/v2/read/${operation}`,
+        method: "POST",
+        contentType: "application/json",
+        headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+        body: JSON.stringify(args),
+        throw: false,
+      });
+    } catch (e) {
+      // requestUrl throws (rather than returning a status) on network failures: offline, DNS, TLS, timeouts.
+      log.error(`${operation} network error after ${Date.now() - started} ms`, { args, error: describeError(e) });
+      throw new PlaudApiError("NETWORK_ERROR", 0, e instanceof Error ? e.message : String(e));
+    }
+    const ms = Date.now() - started;
+
+    if (res.status === 401 && !retried) {
+      log.warn(`${operation} → 401, refreshing token and retrying once`);
+      return this.read<T>(operation, args, true);
+    }
     if (res.status >= 300) {
-      if (res.status === 401) throw new AuthRequiredError();
+      if (res.status === 401) {
+        log.error(`${operation} → 401 after token refresh; reconnect required`);
+        throw new AuthRequiredError();
+      }
       let code = STATUS_CODES[res.status] ?? "UPSTREAM_ERROR";
       let detail: string | undefined;
+      let body: any;
       try {
-        const err = JSON.parse(res.text)?.error;
-        if (typeof err?.code === "string") code = err.code;
-        if (typeof err?.message === "string") detail = err.message.slice(0, 300);
+        body = JSON.parse(res.text);
       } catch {
         /* non-JSON error body */
       }
-      throw new PlaudApiError(code, res.status, detail);
+      const err = body?.error;
+      if (typeof err?.code === "string") code = err.code;
+      if (typeof err?.message === "string") detail = err.message.slice(0, 300);
+      const requestId =
+        [err?.request_id, body?.req_id, res.headers?.["x-request-id"]].find(
+          (v): v is string => typeof v === "string" && v.length > 0
+        ) ?? undefined;
+      log.error(`${operation} → ${res.status} ${code} in ${ms} ms`, {
+        args,
+        detail: detail ?? (body ? undefined : res.text.slice(0, 300)),
+        request_id: requestId,
+        retry_after: res.headers?.["retry-after"],
+      });
+      throw new PlaudApiError(code, res.status, detail, requestId);
     }
+    log.debug(`${operation} → ${res.status} in ${ms} ms`, args);
     return res.json as T;
   }
 
@@ -165,6 +193,11 @@ export class PlaudClient {
     const transcriptEntry = withTranscript
       ? this.pick(entries, ["POLISHED_TRANSCRIPT", "TRANSCRIPT"])
       : undefined;
+    if (!summaryEntry) {
+      log.info(`No readable SUMMARY for ${fileId}`, {
+        contents: entries.map((e) => `${e.content_type ?? "?"}:${e.availability ?? "?"}`),
+      });
+    }
     const summary = summaryEntry ? (await this.readAll(fileId, summaryEntry)).trim() || null : null;
     const transcript = transcriptEntry ? (await this.readAll(fileId, transcriptEntry)).trim() || null : null;
     return { summary, transcript };

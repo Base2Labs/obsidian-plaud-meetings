@@ -1,5 +1,6 @@
 import { App, Notice, PluginSettingTab, Setting } from "obsidian";
 import type PlaudMeetingsPlugin from "./main";
+import { log } from "./logger";
 
 export interface PlaudAuthState {
   clientId: string;
@@ -23,6 +24,8 @@ export interface PlaudMeetingsSettings {
   dailyNoteFormat: string;
   /** Append the full transcript below the summary in the saved note. */
   includeTranscript: boolean;
+  /** Also log every API call (operation, status, timing). Errors are always logged. */
+  verboseLogging: boolean;
   auth: PlaudAuthState;
 }
 
@@ -41,17 +44,26 @@ export const DEFAULT_SETTINGS: PlaudMeetingsSettings = {
   linkLabel: "AI Summary",
   dailyNoteFormat: "",
   includeTranscript: false,
+  verboseLogging: false,
   auth: { ...EMPTY_AUTH },
 };
 
 export class PlaudMeetingsSettingTab extends PluginSettingTab {
+  private unsubscribeLog: (() => void) | null = null;
+
   constructor(app: App, private plugin: PlaudMeetingsPlugin) {
     super(app, plugin);
+  }
+
+  hide(): void {
+    this.unsubscribeLog?.();
+    this.unsubscribeLog = null;
   }
 
   display(): void {
     const { containerEl } = this;
     containerEl.empty();
+    this.unsubscribeLog?.();
     const s = this.plugin.settings;
 
     const connected = this.plugin.auth.isConnected();
@@ -140,5 +152,58 @@ export class PlaudMeetingsSettingTab extends PluginSettingTab {
           await this.plugin.saveSettings();
         })
       );
+
+    this.displayLog(containerEl);
+  }
+
+  private displayLog(containerEl: HTMLElement): void {
+    const s = this.plugin.settings;
+    new Setting(containerEl).setName("Logging").setHeading();
+
+    new Setting(containerEl)
+      .setName("Verbose logging")
+      .setDesc("Also record every Plaud API call with its status and timing. Errors and import steps are always recorded.")
+      .addToggle((tg) =>
+        tg.setValue(s.verboseLogging).onChange(async (v) => {
+          s.verboseLogging = v;
+          log.verbose = v;
+          await this.plugin.saveSettings();
+        })
+      );
+
+    let textarea: HTMLTextAreaElement | null = null;
+    const render = () => {
+      if (!textarea) return;
+      textarea.value = log.size ? log.text() : "(log is empty)";
+      textarea.scrollTop = textarea.scrollHeight;
+    };
+
+    new Setting(containerEl)
+      .setName("Recent log")
+      .setDesc("Newest entries at the bottom; the last 500 lines are kept in debug.log in the plugin folder. Tokens are masked.")
+      .addButton((b) =>
+        b.setButtonText("Copy").onClick(async () => {
+          try {
+            await navigator.clipboard.writeText(log.text());
+            new Notice("Plaud log copied.");
+          } catch {
+            textarea?.select();
+            new Notice("Couldn't copy automatically; the log is selected so you can copy it.");
+          }
+        })
+      )
+      .addButton((b) =>
+        b.setButtonText("Clear").onClick(async () => {
+          await log.clear();
+          new Notice("Plaud log cleared.");
+        })
+      );
+
+    textarea = containerEl.createEl("textarea", { cls: "plaud-meetings-log" });
+    textarea.readOnly = true;
+    textarea.rows = 14;
+    textarea.spellcheck = false;
+    render();
+    this.unsubscribeLog = log.onChange(render);
   }
 }
