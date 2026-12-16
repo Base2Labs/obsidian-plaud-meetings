@@ -31,10 +31,12 @@ Re-running the import is safe. Recordings that already have a summary note reuse
 
 ## Plaud connection
 
-The documented Plaud MCP server runs as a local `npx` process. Obsidian mobile can't run that. Instead, this plugin calls the same hosted service the official `@plaud-ai/cli` and `@plaud-ai/mcp` packages use (`https://mcp.plaud.ai`):
+The documented Plaud MCP server runs as a local `npx` process. Obsidian mobile can't run that. Instead, this plugin talks directly to the hosted service the official `@plaud-ai/cli` and `@plaud-ai/mcp` packages use (`https://mcp.plaud.ai`):
 
 - **Sign-in:** OAuth 2.1 with PKCE and dynamic client registration. The redirect URI is `obsidian://plaud-auth`, so sign-in returns straight to Obsidian. No local callback server is needed.
-- **Data:** the `list_recordings`, `get_recording` and `read_content` operations (`POST /api/v2/read/{operation}`). These are the HTTP equivalents of the Plaud MCP tools.
+- **Data:** Plaud serves accounts on one of two backends, and the plugin detects which one yours uses:
+  - **Upgraded accounts:** the V2 read API (`POST /api/v2/read/{list_recordings,get_recording,read_content}`).
+  - **Classic accounts:** V2 refuses these with `501 UNSUPPORTED` ("classic chain"). The plugin then calls the legacy Plaud MCP tools `list_files`, `get_note` and `get_transcript` on the hosted MCP endpoint (`POST /mcp`, JSON-RPC over stateless Streamable HTTP), and keeps using them for the rest of the session. If you upgrade your Plaud account later, reconnect so the plugin switches back to V2.
 - All requests go through Obsidian's `requestUrl`, which works on mobile and isn't subject to CORS.
 
 Access and refresh tokens are stored in this plugin's `data.json` inside the vault (`.obsidian/plugins/plaud-meetings/`). If your vault syncs, the tokens sync with it. Use **Disconnect** to revoke them.
