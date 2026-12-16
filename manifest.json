@@ -1,0 +1,10 @@
+{
+  "id": "plaud-meetings",
+  "name": "Plaud Meetings",
+  "version": "0.1.0",
+  "minAppVersion": "1.5.0",
+  "description": "Imports Plaud recording summaries for the active daily note: one section per meeting, linked to a saved AI summary note.",
+  "author": "Romulo Velasquez",
+  "authorUrl": "https://github.com/base2labs",
+  "isDesktopOnly": false
+}

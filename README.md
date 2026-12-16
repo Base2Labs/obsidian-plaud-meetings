@@ -1,0 +1,75 @@
+# Plaud Meetings
+
+An Obsidian plugin that pulls your [Plaud](https://www.plaud.ai) recording summaries into the daily note you have open. Each recording gets its own section, titled with the recording's name, and a link to a saved note that holds the AI summary.
+
+It replaces the old "copy the summary, then run the *AI Summary Capture* Templater script" routine. Summaries are saved in the same place, with the same names:
+
+```
+3 Resources/AI Summaries/YYYY/MM-MMMM/DD/AI Summary YYYYMMDD - N.md
+```
+
+The result in the daily note:
+
+```markdown
+# 📆 Meetings
+## AI Gateway Standup
+[[3 Resources/AI Summaries/2026/12-December/10/AI Summary 20261210 - 1.md|AI Summary]]
+## LLM Latency
+[[3 Resources/AI Summaries/2026/12-December/10/AI Summary 20261210 - 2.md|AI Summary]]
+```
+
+Works on desktop, iPhone/iPad, and Android.
+
+## How it works
+
+1. Reads the date from the daily note's **file name** (using the Daily Notes plugin's format), not from today's date. A note for Dec 10 gets Dec 10's recordings even if you run the import on Dec 11.
+2. Lists that day's recordings from Plaud and shows them in a picker. Recordings already linked in the note start unchecked.
+3. For each recording you pick, it fetches the AI summary and saves it as a new summary note. Front matter: `plaud_file_id`, `plaud_title`, `recorded`.
+4. Adds a `## <title>` heading plus a link under the **📆 Meetings** heading. If that heading is missing, the entries go at the cursor.
+
+Re-running the import is safe. Recordings that already have a summary note reuse it rather than creating a copy, and recordings already linked in the note are not added twice. If Plaud hasn't finished a summary yet, that recording is skipped and named in a notice, so you can run the import again later.
+
+## Plaud connection
+
+The documented Plaud MCP server runs as a local `npx` process. Obsidian mobile can't run that. Instead, this plugin calls the same hosted service the official `@plaud-ai/cli` and `@plaud-ai/mcp` packages use (`https://mcp.plaud.ai`):
+
+- **Sign-in:** OAuth 2.1 with PKCE and dynamic client registration. The redirect URI is `obsidian://plaud-auth`, so sign-in returns straight to Obsidian. No local callback server is needed.
+- **Data:** the `list_recordings`, `get_recording` and `read_content` operations (`POST /api/v2/read/{operation}`). These are the HTTP equivalents of the Plaud MCP tools.
+- All requests go through Obsidian's `requestUrl`, which works on mobile and isn't subject to CORS.
+
+Access and refresh tokens are stored in this plugin's `data.json` inside the vault (`.obsidian/plugins/plaud-meetings/`). If your vault syncs, the tokens sync with it. Use **Disconnect** to revoke them.
+
+## Setup
+
+1. Install the plugin (see Development below).
+2. Go to **Settings → Plaud Meetings → Connect** and approve access in the browser that opens. You'll be brought back to Obsidian.
+3. Open a daily note and run **Plaud Meetings: Import meetings into this daily note** from the command palette, or tap the 🎙 ribbon icon.
+
+## Settings
+
+| Setting | Default | |
+|---|---|---|
+| Summaries folder | `3 Resources/AI Summaries` | `YYYY/MM-MMMM/DD` subfolders are created under it |
+| Meetings heading | `📆 Meetings` | Emoji and punctuation are ignored when matching |
+| Link label | `AI Summary` | |
+| Daily note date format | *(from Daily Notes)* | Moment format of the file name, e.g. `YYYY-MMM-DD` |
+| Include transcript | off | Adds the full transcript below the summary |
+
+## Development
+
+```bash
+npm install
+npm run dev      # watch build → main.js
+npm run build    # type-check + build
+```
+
+To try it in a vault, copy or symlink `main.js`, `manifest.json` and `styles.css` into `<vault>/.obsidian/plugins/plaud-meetings/`, then enable it under Community plugins. To get it onto mobile, sync that plugin folder with your vault.
+
+Source layout:
+
+- `src/auth.ts`: OAuth (PKCE, client registration, refresh, revoke)
+- `src/plaud.ts`: Plaud V2 read API client
+- `src/dailyNote.ts`: daily-note date detection
+- `src/capture.ts`: saving summary notes (ported from the Templater script)
+- `src/insert.ts`: inserting entries into the Meetings section
+- `src/modal.ts`: recording picker

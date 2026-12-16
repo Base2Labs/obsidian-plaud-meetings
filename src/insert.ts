@@ -1,0 +1,96 @@
+/**
+ * Inserts meeting entries into the daily note's meetings section:
+ *
+ *   # 📆 Meetings
+ *   ## <recording title>
+ *   [[<summary path>|AI Summary]]
+ *
+ * Entries go after the section's existing content, before the next heading of the
+ * same or higher level. Pure string functions so they're easy to reason about.
+ */
+
+export interface MeetingEntry {
+  title: string;
+  linkPath: string;
+}
+
+const HEADING = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
+
+function normalizeHeading(s: string): string {
+  return s
+    .normalize("NFKC")
+    .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}]/gu, "")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim()
+    .toLowerCase();
+}
+
+export interface Section {
+  /** Level of the meetings heading (number of #). */
+  level: number;
+  /** Line index where new entries should be inserted. */
+  insertLine: number;
+}
+
+export function findSection(lines: string[], heading: string): Section | null {
+  const target = normalizeHeading(heading);
+  let inFence = false;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i] ?? "";
+    if (/^\s*(```|~~~)/.test(line)) inFence = !inFence;
+    if (inFence) continue;
+    const m = line.match(HEADING);
+    if (!m || normalizeHeading(m[2] ?? "") !== target) continue;
+
+    const level = (m[1] ?? "#").length;
+    let end = lines.length;
+    let fence = false;
+    for (let j = i + 1; j < lines.length; j++) {
+      const l = lines[j] ?? "";
+      if (/^\s*(```|~~~)/.test(l)) fence = !fence;
+      if (fence) continue;
+      const h = l.match(HEADING);
+      if ((h && (h[1] ?? "").length <= level) || /^\s*(---|\*\*\*|___)\s*$/.test(l)) {
+        end = j;
+        break;
+      }
+    }
+    // Back up over trailing blank lines (and a lone empty bullet) so entries follow the content.
+    let insertLine = end;
+    while (insertLine > i + 1 && /^\s*(-\s*)?$/.test(lines[insertLine - 1] ?? "")) insertLine--;
+    return { level, insertLine };
+  }
+  return null;
+}
+
+export function renderEntries(entries: MeetingEntry[], headingLevel: number, label: string): string[] {
+  const hashes = "#".repeat(Math.min(headingLevel + 1, 6));
+  const out: string[] = [];
+  for (const e of entries) {
+    const title = e.title.replace(/[\r\n]+/g, " ").trim() || "Untitled recording";
+    out.push(`${hashes} ${title}`, `[[${e.linkPath.replace(/\.md$/i, "")}.md|${label}]]`);
+  }
+  return out;
+}
+
+/**
+ * Returns the new note text. If the meetings heading isn't found, entries go at
+ * `fallbackLine` (the cursor) using level-2 headings.
+ */
+export function insertEntries(
+  content: string,
+  heading: string,
+  entries: MeetingEntry[],
+  label: string,
+  fallbackLine: number
+): { content: string; usedHeading: boolean } {
+  const lines = content.split("\n");
+  const section = findSection(lines, heading);
+  if (section) {
+    lines.splice(section.insertLine, 0, ...renderEntries(entries, section.level, label));
+    return { content: lines.join("\n"), usedHeading: true };
+  }
+  const at = Math.min(Math.max(0, fallbackLine), lines.length);
+  lines.splice(at, 0, ...renderEntries(entries, 1, label));
+  return { content: lines.join("\n"), usedHeading: false };
+}

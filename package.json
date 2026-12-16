@@ -1,0 +1,17 @@
+{
+  "name": "plaud-meetings",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "node esbuild.config.mjs --watch",
+    "build": "tsc --noEmit && node esbuild.config.mjs",
+    "zip": "bestzip dist/plaud-meetings.zip main.js manifest.json styles.css README.md"
+  },
+  "devDependencies": {
+    "bestzip": "^2.2.1",
+    "esbuild": "^0.25.12",
+    "obsidian": "^1.5.0",
+    "tslib": "^2.6.2",
+    "typescript": "^5.4.5"
+  }
+}
