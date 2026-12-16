@@ -1,5 +1,6 @@
 import { App, Modal, Setting, moment } from "obsidian";
 import type { Recording } from "./plaud";
+import { cleanTitle } from "./insert";
 
 export interface PickItem {
   recording: Recording;
@@ -29,7 +30,7 @@ class PickRecordingsModal extends Modal {
       const mins = r.durationMs ? `${Math.max(1, Math.round(r.durationMs / 60000))} min` : "";
       const desc = [time, mins, alreadyLinked ? "already in this note" : ""].filter(Boolean).join(" · ");
       new Setting(contentEl)
-        .setName(r.name)
+        .setName(cleanTitle(r.name, r.startMs))
         .setDesc(desc)
         .addToggle((t) =>
           t.setValue(this.selected.has(r.fileId)).onChange((v) => {

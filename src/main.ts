@@ -4,7 +4,7 @@ import { AuthRequiredError, PlaudAuth, PROTOCOL_ACTION } from "./auth";
 import { PlaudClient, Recording } from "./plaud";
 import { dailyNoteDate } from "./dailyNote";
 import { findExistingCapture, saveCapture } from "./capture";
-import { insertEntries, MeetingEntry } from "./insert";
+import { cleanTitle, insertEntries, MeetingEntry } from "./insert";
 import { pickRecordings } from "./modal";
 import { log } from "./logger";
 
@@ -169,7 +169,7 @@ export default class PlaudMeetingsPlugin extends Plugin {
             log.info(`Reusing existing summary for "${r.name}" → ${capture.path}`);
           }
           if (!noteText.includes(capture.path.replace(/\.md$/i, ""))) {
-            entries.push({ title: r.name, linkPath: capture.path });
+            entries.push({ title: cleanTitle(r.name, r.startMs), linkPath: capture.path });
           }
         } catch (e) {
           if (e instanceof AuthRequiredError) throw e;
