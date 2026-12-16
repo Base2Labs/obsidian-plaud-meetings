@@ -146,6 +146,7 @@ export class PlaudAuth {
       this.state.pendingVerifier = "";
       this.state.pendingState = "";
       await this.plugin.saveSettings();
+      this.plugin.refreshSettingsTab();
     }
   }
 
@@ -216,6 +217,7 @@ export class PlaudAuth {
     const clientId = this.state.clientId;
     this.plugin.settings.auth = { ...EMPTY_AUTH, clientId };
     await this.plugin.saveSettings();
+    this.plugin.refreshSettingsTab();
   }
 
   async disconnect(): Promise<void> {

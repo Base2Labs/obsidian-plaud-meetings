@@ -12,6 +12,7 @@ export default class PlaudMeetingsPlugin extends Plugin {
   settings: PlaudMeetingsSettings = DEFAULT_SETTINGS;
   auth!: PlaudAuth;
   client!: PlaudClient;
+  private settingTab!: PlaudMeetingsSettingTab;
   private running = false;
 
   async onload(): Promise<void> {
@@ -20,7 +21,8 @@ export default class PlaudMeetingsPlugin extends Plugin {
     this.auth = new PlaudAuth(this);
     this.client = new PlaudClient(this.auth);
 
-    this.addSettingTab(new PlaudMeetingsSettingTab(this.app, this));
+    this.settingTab = new PlaudMeetingsSettingTab(this.app, this);
+    this.addSettingTab(this.settingTab);
     this.registerObsidianProtocolHandler(PROTOCOL_ACTION, (params) => this.auth.handleCallback(params));
 
     this.addCommand({
@@ -58,6 +60,11 @@ export default class PlaudMeetingsPlugin extends Plugin {
 
   async saveSettings(): Promise<void> {
     await this.saveData(this.settings);
+  }
+
+  /** Redraw the settings tab if it's on screen, so the Connect/Disconnect state stays current. */
+  refreshSettingsTab(): void {
+    if (this.settingTab?.containerEl.isConnected) this.settingTab.display();
   }
 
   /** Cursor line in the open editor for `file`, used when the meetings heading is missing. */
