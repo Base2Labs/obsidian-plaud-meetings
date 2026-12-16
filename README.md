@@ -83,3 +83,12 @@ Source layout:
 - `src/insert.ts`: inserting entries into the Meetings section
 - `src/modal.ts`: recording picker
 - `src/logger.ts`: persistent log shown in settings (with token masking)
+
+## Releasing
+
+`main` only accepts changes through pull requests, so the release workflow doesn't bump versions itself:
+
+1. In a PR, set the new version in `manifest.json` and `package.json`, and add it to `versions.json` (mapped to `minAppVersion`). Merge it.
+2. Run the **Release** workflow from the Actions tab. It checks that the three files agree and that the version hasn't been released yet, builds, and publishes a GitHub release with `main.js`, `manifest.json` and `styles.css` attached.
+
+To install with [BRAT](https://github.com/TfTHacker/obsidian42-brat), use **Add Beta plugin** with `https://github.com/Base2Labs/obsidian-plaud-meetings`.
