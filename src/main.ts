@@ -6,7 +6,7 @@ import { dailyNoteDate } from "./dailyNote";
 import { findExistingCapture, saveCapture } from "./capture";
 import { insertEntries, MeetingEntry } from "./insert";
 import { pickRecordings } from "./modal";
-import { error } from "./logger";
+import { log } from "./logger";
 
 export default class PlaudMeetingsPlugin extends Plugin {
   settings: PlaudMeetingsSettings = DEFAULT_SETTINGS;
@@ -20,6 +20,9 @@ export default class PlaudMeetingsPlugin extends Plugin {
     this.settings = { ...DEFAULT_SETTINGS, ...data, auth: { ...EMPTY_AUTH, ...(data.auth ?? {}) } };
     this.auth = new PlaudAuth(this);
     this.client = new PlaudClient(this.auth);
+    log.verbose = this.settings.verboseLogging;
+    await log.init(this.app.vault.adapter, `${this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`}/debug.log`);
+    log.info(`Plugin loaded (v${this.manifest.version})`);
 
     this.settingTab = new PlaudMeetingsSettingTab(this.app, this);
     this.addSettingTab(this.settingTab);
@@ -58,6 +61,10 @@ export default class PlaudMeetingsPlugin extends Plugin {
     });
   }
 
+  onunload(): void {
+    void log.flush();
+  }
+
   async saveSettings(): Promise<void> {
     await this.saveData(this.settings);
   }
@@ -81,10 +88,12 @@ export default class PlaudMeetingsPlugin extends Plugin {
     }
     const date = dailyNoteDate(this.app, file, this.settings.dailyNoteFormat);
     if (!date) {
+      log.warn(`Import skipped: "${file.path}" doesn't match the daily note date format`);
       new Notice("This doesn't look like a daily note: its name doesn't match the daily note date format.");
       return;
     }
     if (!this.auth.isConnected()) {
+      log.warn("Import skipped: not connected to Plaud");
       new Notice("Connect your Plaud account first.");
       await this.auth.startLogin();
       return;
@@ -92,6 +101,7 @@ export default class PlaudMeetingsPlugin extends Plugin {
 
     this.running = true;
     const dateLabel = date.format("ddd, MMM D, YYYY");
+    log.info(`Import started for ${date.format("YYYY-MM-DD")} (${file.path})`);
     let progress = new Notice(`Fetching Plaud recordings for ${dateLabel}…`, 0);
     try {
       const recordings = await this.client.listRecordings(
@@ -99,6 +109,7 @@ export default class PlaudMeetingsPlugin extends Plugin {
         date.clone().endOf("day").valueOf()
       );
       progress.hide();
+      log.info(`Found ${recordings.length} recording(s)`, recordings.map((r) => `${r.fileId} "${r.name}"`));
       if (!recordings.length) {
         new Notice(`No Plaud recordings on ${dateLabel}.`);
         return;
@@ -121,7 +132,11 @@ export default class PlaudMeetingsPlugin extends Plugin {
         dateLabel,
         recordings.map((r) => ({ recording: r, alreadyLinked: isLinked(r) }))
       );
-      if (!chosen || !chosen.length) return;
+      if (!chosen || !chosen.length) {
+        log.info("Import cancelled in picker");
+        return;
+      }
+      log.info(`Importing ${chosen.length} selected recording(s)`);
 
       progress = new Notice("Importing from Plaud…", 0);
       const entries: MeetingEntry[] = [];
@@ -138,6 +153,7 @@ export default class PlaudMeetingsPlugin extends Plugin {
               this.settings.includeTranscript
             );
             if (!summary) {
+              log.warn(`No summary yet for "${r.name}" (${r.fileId}); skipped`);
               noSummary.push(r.name);
               continue;
             }
@@ -148,13 +164,16 @@ export default class PlaudMeetingsPlugin extends Plugin {
               summary,
               transcript,
             });
+            log.info(`Saved "${r.name}" → ${capture.path}`);
+          } else {
+            log.info(`Reusing existing summary for "${r.name}" → ${capture.path}`);
           }
           if (!noteText.includes(capture.path.replace(/\.md$/i, ""))) {
             entries.push({ title: r.name, linkPath: capture.path });
           }
         } catch (e) {
           if (e instanceof AuthRequiredError) throw e;
-          error("import", r, e);
+          log.error(`Failed to import "${r.name}" (${r.fileId})`, e);
           failed.push(r.name);
         }
       }
@@ -167,6 +186,10 @@ export default class PlaudMeetingsPlugin extends Plugin {
           usedHeading = res.usedHeading;
           return res.content;
         });
+        log.info(
+          `Inserted ${entries.length} meeting(s) into ${file.path}` +
+            (usedHeading ? ` under "${this.settings.meetingsHeading}"` : " at the cursor (heading not found)")
+        );
         new Notice(
           `Added ${entries.length} meeting${entries.length === 1 ? "" : "s"}` +
             (usedHeading ? "." : ` (no "${this.settings.meetingsHeading}" heading found, so they went at the cursor).`)
@@ -176,13 +199,13 @@ export default class PlaudMeetingsPlugin extends Plugin {
         new Notice(`No Plaud summary yet for: ${noSummary.join(", ")}. Try again after Plaud finishes processing.`, 10000);
       }
       if (failed.length) {
-        new Notice(`Couldn't import: ${failed.join(", ")}. See the developer console for details.`, 10000);
+        new Notice(`Couldn't import: ${failed.join(", ")}. See the log in Plaud Meetings settings.`, 10000);
       }
       if (!entries.length && !noSummary.length && !failed.length) {
         new Notice("Those meetings are already in this note.");
       }
     } catch (e) {
-      error("importForFile", e);
+      log.error("Import failed", e);
       if (e instanceof AuthRequiredError) {
         new Notice("Your Plaud session expired. Reconnect from the plugin settings.", 8000);
       } else {
@@ -191,6 +214,7 @@ export default class PlaudMeetingsPlugin extends Plugin {
     } finally {
       progress.hide();
       this.running = false;
+      log.info("Import finished");
     }
   }
 }

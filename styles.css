@@ -2,3 +2,12 @@
   white-space: normal;
   word-break: break-word;
 }
+
+.plaud-meetings-log {
+  width: 100%;
+  font-family: var(--font-monospace);
+  font-size: var(--font-smallest);
+  white-space: pre;
+  overflow: auto;
+  resize: vertical;
+}

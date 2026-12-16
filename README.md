@@ -54,6 +54,13 @@ Access and refresh tokens are stored in this plugin's `data.json` inside the vau
 | Link label | `AI Summary` | |
 | Daily note date format | *(from Daily Notes)* | Moment format of the file name, e.g. `YYYY-MMM-DD` |
 | Include transcript | off | Adds the full transcript below the summary |
+| Verbose logging | off | Also logs every Plaud API call with status and timing |
+
+## Troubleshooting
+
+**Settings → Plaud Meetings → Recent log** shows the plugin's latest activity, newest at the bottom, and updates live. It records each import step, every error (with Plaud's error code, HTTP status and request ID when present), and sign-in and token-refresh events. **Copy** puts it on the clipboard and **Clear** empties it.
+
+The log keeps its last 500 lines in `.obsidian/plugins/plaud-meetings/debug.log`, so it survives restarts and works on mobile. Tokens and OAuth codes are masked before anything is written. Turn on **Verbose logging** to also record every successful API call when you're chasing an intermittent problem.
 
 ## Development
 
@@ -73,3 +80,4 @@ Source layout:
 - `src/capture.ts`: saving summary notes (ported from the Templater script)
 - `src/insert.ts`: inserting entries into the Meetings section
 - `src/modal.ts`: recording picker
+- `src/logger.ts`: persistent log shown in settings (with token masking)
